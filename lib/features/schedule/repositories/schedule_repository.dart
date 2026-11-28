@@ -2,6 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../../models/schedule_model.dart';
+import 'schedule_log.dart';
 
 class ScheduleRepository {
   final FirebaseFirestore? _firestoreOverride;
@@ -42,6 +43,49 @@ class ScheduleRepository {
     });
   }
 
+  // ---------- Nhật ký lịch làm ----------
+
+  /// Lịch trước khi lưu (null nếu không đọc được — khi đó không ghi nhật ký)
+  Future<Map<String, dynamic>?> _shiftsBefore(String storeId, String weekStart) async {
+    try {
+      final snap = await _schedules(storeId).doc(weekStart).get();
+      final s = snap.data()?['shifts'];
+      return s is Map ? Map<String, dynamic>.from(s) : <String, dynamic>{};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Ghi nhật ký: ai làm (tên / vai trò theo hồ sơ thành viên), ngày nào của ai đổi từ ca gì sang ca gì
+  Future<void> _log(
+    String storeId,
+    String weekStart,
+    String action,
+    Map<String, dynamic>? before,
+    Map<String, dynamic> after,
+    Iterable<String> userIds,
+  ) async {
+    if (before == null) return;
+    try {
+      final caller = _auth.currentUser;
+      if (caller == null) return;
+      final members = await _firestore.collection('stores').doc(storeId).collection('members').get();
+      final byId = {for (final d in members.docs) d.id: d.data()};
+      String nameOf(String uid) => (byId[uid]?['name'] as String?)?.trim() ?? '';
+      final changes = diffSchedules(before, after, nameOf, userIds);
+      await writeScheduleLog(
+        _firestore,
+        storeId,
+        weekStart: weekStart,
+        action: action,
+        actorUid: caller.uid,
+        actorName: nameOf(caller.uid).isNotEmpty ? nameOf(caller.uid) : (caller.displayName ?? caller.email ?? caller.uid),
+        actorRole: byId[caller.uid]?['role']?.toString() ?? '',
+        changes: changes,
+      );
+    } catch (_) {}
+  }
+
   // ---------- Writes ----------
 
   /// Upserts a single user's DaySchedule for the given week.
@@ -54,12 +98,15 @@ class ScheduleRepository {
     try {
       final ref = _schedules(storeId).doc(weekStart);
       final now = Timestamp.now();
+      final before = await _shiftsBefore(storeId, weekStart);
       await ref.set({
         'storeId': storeId,
         'weekStart': weekStart,
         'shifts': {userId: schedule.toJson()},
         'updatedAt': now,
       }, SetOptions(merge: true));
+      await _log(storeId, weekStart, _auth.currentUser?.uid == userId ? 'register' : 'edit', before,
+          {...?before, userId: schedule.toJson()}, [userId]);
 
       // Trigger notification
       try {
@@ -109,6 +156,7 @@ class ScheduleRepository {
       final caller = _auth.currentUser;
       final shiftsJson = allShifts.map((k, v) => MapEntry(k, v.toJson()));
       final now = Timestamp.now();
+      final before = await _shiftsBefore(storeId, weekStart);
       await _schedules(storeId).doc(weekStart).set({
         'storeId': storeId,
         'weekStart': weekStart,
@@ -116,6 +164,7 @@ class ScheduleRepository {
         'updatedAt': now,
         'updatedBy': caller?.uid,
       }, SetOptions(merge: true));
+      await _log(storeId, weekStart, 'edit', before, {...?before, ...shiftsJson}, shiftsJson.keys);
 
       try {
         await _firestore.collection('stores').doc(storeId).collection('notifications').add({

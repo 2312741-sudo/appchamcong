@@ -251,6 +251,17 @@ service cloud.firestore {
         allow write: if isAnyManagerOrOwner(storeId) || isMemberSelfSchedule();
       }
 
+      // 4.2b. Nhật ký lịch làm (schedule_logs): ai đăng ký / xếp / sửa lịch, ngày nào đổi ca gì → ca gì.
+      // Đọc: Chủ / QL1 / QL2 (web "Lịch sử thao tác"). Tạo: thành viên active, đúng uid của mình. Không sửa / xóa.
+      match /schedule_logs/{logId} {
+        allow read: if isAnyManagerOrOwner(storeId);
+        allow create: if isActiveMember(storeId) &&
+          request.resource.data.actorUid == request.auth.uid &&
+          request.resource.data.action in ['register', 'edit', 'clear_all'] &&
+          request.resource.data.changes is list;
+        allow update, delete: if false;
+      }
+
       // 4.3. Chấm công (attendances)
       match /attendances/{attendanceId} {
         allow read: if isAnyManagerOrOwner(storeId) ||
