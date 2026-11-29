@@ -13,8 +13,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function storeDocPath(storeId) {
+      return /databases/$(database)/documents/stores/$(storeId);
+    }
+
     function getStoreData(storeId) {
-      return get(/databases/$(database)/documents/stores/$(storeId)).data;
+      return get(storeDocPath(storeId)).data;
     }
 
     function memberDocPath(storeId, uid) {
@@ -23,7 +27,8 @@ service cloud.firestore {
 
     function isStoreOwner(storeId) {
       return isSignedIn() && (
-        getStoreData(storeId).ownerId == request.auth.uid ||
+        (exists(storeDocPath(storeId)) &&
+         getStoreData(storeId).ownerId == request.auth.uid) ||
         (exists(memberDocPath(storeId, request.auth.uid)) &&
          get(memberDocPath(storeId, request.auth.uid)).data.status == 'active' &&
          get(memberDocPath(storeId, request.auth.uid)).data.role in ['owner', 'chu'])
@@ -142,7 +147,9 @@ service cloud.firestore {
 
       // Bất kỳ user đã đăng nhập đều có thể tạo cửa hàng mới
       // (deletePassword KHÔNG được nằm trong tài liệu cửa hàng vì ai đăng nhập cũng đọc được)
-      allow create: if isSignedIn() && !('deletePassword' in request.resource.data);
+      allow create: if isSignedIn() &&
+        !('deletePassword' in request.resource.data) &&
+        request.resource.data.ownerId == request.auth.uid;
 
       // Sửa thông tin cửa hàng / memberOrder: Chủ hoặc Quản lý 1.
       // Không được ghi deletePassword mới vào đây; chỉ được giữ nguyên giá trị cũ hoặc xóa đi.
@@ -196,6 +203,12 @@ service cloud.firestore {
 
         allow create: if isSignedIn() && (
           isOwnerOrManager1(storeId) ||
+          (request.auth.uid == memberId &&
+           request.resource.data.userId == memberId &&
+           request.resource.data.role == 'owner' &&
+           request.resource.data.status == 'active' &&
+           existsAfter(storeDocPath(storeId)) &&
+           getAfter(storeDocPath(storeId)).data.ownerId == request.auth.uid) ||
           (request.auth.uid == memberId &&
            request.resource.data.userId == memberId &&
            request.resource.data.role == 'employee' &&
