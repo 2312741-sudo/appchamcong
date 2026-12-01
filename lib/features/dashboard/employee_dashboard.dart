@@ -807,6 +807,7 @@ class _ProfileTab extends ConsumerWidget {
           _ProfileMenuItem(icon: LucideIcons.dollarSign, label: 'Xem lương tháng này', color: AppColors.success, onTap: () => context.push(AppRoutes.salary)),
           _ProfileMenuItem(icon: LucideIcons.history, label: 'Lịch sử chấm công', color: AppColors.info, onTap: () => context.push(Uri(path: AppRoutes.attendanceHistory, queryParameters: {'userId': uid}).toString())),
           _ProfileMenuItem(icon: LucideIcons.wallet, label: 'Tạm ứng lương', color: AppColors.accentInk, onTap: () => context.push(AppRoutes.salary)),
+          _ProfileMenuItem(icon: LucideIcons.store, label: 'Đổi cửa hàng', color: AppColors.info, onTap: () => Scaffold.of(context).openDrawer()),
           _ProfileMenuItem(icon: LucideIcons.logOut, label: 'Đăng xuất', color: Colors.red, onTap: () async {
             final confirm = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
               title: const Text('Đăng xuất?', style: TextStyle(fontFamily: 'BeVietnamPro')),
