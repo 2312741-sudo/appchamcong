@@ -19,6 +19,15 @@ class AuthRepository {
         _firestore = firestore ?? FirebaseFirestore.instance,
         _storage = storage ?? FirebaseStorage.instance;
 
+  static const String _googleWebClientId =
+      '476583007511-rc6m2f42pachva43d9f4p94t99kbmt8k.apps.googleusercontent.com';
+
+  GoogleSignIn _createGoogleSignIn() {
+    return GoogleSignIn(
+      serverClientId: kIsWeb ? null : _googleWebClientId,
+    );
+  }
+
   // ── Auth State ────────────────────────────────────────────────────────────
 
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -50,7 +59,7 @@ class AuthRepository {
         googleProvider.addScope('profile');
         userCredential = await _auth.signInWithPopup(googleProvider);
       } else {
-        final googleSignIn = GoogleSignIn();
+        final googleSignIn = _createGoogleSignIn();
         final googleUser = await googleSignIn.signIn();
         if (googleUser == null) {
           throw FirebaseAuthException(
@@ -180,7 +189,7 @@ class AuthRepository {
 
   Future<void> signOut() async {
     try {
-      final googleSignIn = GoogleSignIn();
+      final googleSignIn = _createGoogleSignIn();
       if (await googleSignIn.isSignedIn()) {
         await googleSignIn.signOut();
       }
@@ -425,7 +434,7 @@ class AuthRepository {
     if (providerIds.contains('google.com')) {
       // Google re-auth — không cần password
       try {
-        final googleSignIn = GoogleSignIn();
+        final googleSignIn = _createGoogleSignIn();
         final googleUser = await googleSignIn.signIn();
         if (googleUser == null) {
           throw Exception('Đăng nhập Google bị hủy');

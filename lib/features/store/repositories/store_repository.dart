@@ -37,6 +37,51 @@ class StoreRepository {
     return uid;
   }
 
+  /// Ưu tiên lấy hồ sơ chuẩn từ `/users/{uid}` để tránh lệch với `FirebaseAuth.displayName`.
+  Future<({String name, String? phone, String? avatarUrl, String? birthday, bool userExists})>
+      _resolveMemberProfile(String uid, {required String fallbackName}) async {
+    final authUser = _auth.currentUser;
+    Map<String, dynamic>? userData;
+    var userExists = false;
+    try {
+      final userSnap = await _firestore.collection('users').doc(uid).get();
+      userExists = userSnap.exists;
+      userData = userSnap.data();
+    } catch (_) {}
+
+    String? pickNonEmpty(List<String?> candidates) {
+      for (final raw in candidates) {
+        final trimmed = raw?.trim();
+        if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+      }
+      return null;
+    }
+
+    final name = pickNonEmpty([
+          userData?['name'] as String?,
+          authUser?.displayName,
+          authUser?.email,
+        ]) ??
+        fallbackName;
+    final phone = pickNonEmpty([
+      userData?['phone'] as String?,
+      authUser?.phoneNumber,
+    ]);
+    final avatarUrl = pickNonEmpty([
+      userData?['avatarUrl'] as String?,
+      authUser?.photoURL,
+    ]);
+    final birthday = pickNonEmpty([userData?['birthday'] as String?]);
+
+    return (
+      name: name,
+      phone: phone,
+      avatarUrl: avatarUrl,
+      birthday: birthday,
+      userExists: userExists,
+    );
+  }
+
   // ---------- Store CRUD ----------
 
   Future<StoreModel> createStore(
@@ -113,17 +158,22 @@ class StoreRepository {
         'createdAt': Timestamp.fromDate(now),
       };
 
+      final profile = await _resolveMemberProfile(
+        uid,
+        fallbackName: 'Chủ cửa hàng',
+      );
+
       final batch = _firestore.batch();
       batch.set(storeRef, storeData);
 
       // Add owner as active member
-      final user = _auth.currentUser;
       final memberRef = _members(storeRef.id).doc(uid);
       batch.set(memberRef, {
         'userId': uid,
-        'name': user?.displayName ?? user?.email ?? 'Chủ cửa hàng',
-        'phone': user?.phoneNumber,
-        'avatarUrl': user?.photoURL,
+        'name': profile.name,
+        'phone': profile.phone,
+        'avatarUrl': profile.avatarUrl,
+        if (profile.birthday != null) 'birthday': profile.birthday,
         'role': 'owner',
         'status': 'active',
         'employeeType': 'fulltime',
@@ -134,9 +184,19 @@ class StoreRepository {
       });
 
       final userRef = _firestore.collection('users').doc(uid);
-      batch.update(userRef, {
-        'storeIds': FieldValue.arrayUnion([storeRef.id])
-      });
+      if (profile.userExists) {
+        batch.update(userRef, {
+          'storeIds': FieldValue.arrayUnion([storeRef.id])
+        });
+      } else {
+        batch.set(userRef, {
+          'id': uid,
+          'name': profile.name,
+          'email': _auth.currentUser?.email ?? '',
+          'avatarUrl': profile.avatarUrl,
+          'storeIds': FieldValue.arrayUnion([storeRef.id]),
+        }, SetOptions(merge: true));
+      }
 
       await batch.commit();
 
@@ -289,7 +349,6 @@ class StoreRepository {
 
   Future<void> joinStore(String storeId, String userId) async {
     try {
-      final user = _auth.currentUser;
       final now = DateTime.now().toUtc();
 
       // Check if already a member
@@ -305,13 +364,19 @@ class StoreRepository {
         // Kicked → re-apply
       }
 
+      final profile = await _resolveMemberProfile(
+        userId,
+        fallbackName: 'Nhân viên',
+      );
+
       final batch = _firestore.batch();
 
       batch.set(_members(storeId).doc(userId), {
         'userId': userId,
-        'name': user?.displayName ?? user?.email ?? 'Nhân viên',
-        'phone': user?.phoneNumber,
-        'avatarUrl': user?.photoURL,
+        'name': profile.name,
+        'phone': profile.phone,
+        'avatarUrl': profile.avatarUrl,
+        if (profile.birthday != null) 'birthday': profile.birthday,
         'role': 'employee',
         'status': 'pending',
         'employeeType': 'fulltime',

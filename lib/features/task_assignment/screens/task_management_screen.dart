@@ -102,8 +102,8 @@ class _TaskManagementScreenState extends ConsumerState<TaskManagementScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: now,
-      firstDate: now.subtract(const Duration(days: 30)),
-      lastDate: now.add(const Duration(days: 365)),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
       locale: const Locale('vi', 'VN'),
       builder: (context, child) {
         return Theme(

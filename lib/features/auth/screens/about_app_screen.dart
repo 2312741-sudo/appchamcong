@@ -13,8 +13,8 @@ class AboutAppScreen extends StatefulWidget {
 }
 
 class _AboutAppScreenState extends State<AboutAppScreen> {
-  String _version = '1.2.8';
-  String _buildNumber = '38';
+  String _version = '1.2.9';
+  String _buildNumber = '39';
   bool _isLoading = true;
 
   @override

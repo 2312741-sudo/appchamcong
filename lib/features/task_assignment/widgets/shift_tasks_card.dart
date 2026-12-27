@@ -97,8 +97,8 @@ class _ShiftTasksCardState extends ConsumerState<ShiftTasksCard> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 90)),
-      lastDate: DateTime.now().add(const Duration(days: 90)),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
       locale: const Locale('vi', 'VN'),
       builder: (context, child) {
         return Theme(

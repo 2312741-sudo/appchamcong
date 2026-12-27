@@ -47,10 +47,13 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   void initState() {
     super.initState();
     final initialTask = widget.task;
-    if (initialTask != null && initialTask.executionDates.isNotEmpty) {
-      // Mặc định chọn ngày hôm nay nếu có trong danh sách
-      final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      if (initialTask.executionDates.contains(todayStr)) {
+    if (initialTask != null) {
+      final now = DateTime.now();
+      final todayStr = DateFormat('yyyy-MM-dd').format(now);
+      final matchesRepeat = initialTask.repeatDaily ||
+          (initialTask.repeatDaysOfWeek.isNotEmpty &&
+              initialTask.repeatDaysOfWeek.contains(now.weekday));
+      if (matchesRepeat || initialTask.executionDates.contains(todayStr)) {
         _selectedWorkDate = todayStr;
       }
     }
@@ -475,27 +478,38 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     List<TaskSubmission> allSubmissions,
     List<MemberModel> activeMembers,
   ) {
+    final isAllHistory = _selectedWorkDate == null;
     // Lọc submission theo ngày được chọn (nếu có chọn)
-    final filteredSubmissions = _selectedWorkDate != null
-        ? allSubmissions.where((s) => s.workDate == _selectedWorkDate).toList()
-        : allSubmissions;
+    final filteredSubmissions = isAllHistory
+        ? allSubmissions
+        : allSubmissions.where((s) => s.workDate == _selectedWorkDate).toList();
 
-    // Danh sách các thành viên được giao việc
+    // Danh sách các thành viên được giao việc (cho chế độ xem theo ngày)
     final targetMembers = _getTargetMembers(task, activeMembers);
 
     // Tính toán tiến độ
+    int totalTargetCount;
+    int completedCount;
+    int pendingCount;
+
     final completedUserIds = <String>{};
-    for (final sub in filteredSubmissions) {
-      if (sub.isCompleted) {
-        completedUserIds.add(sub.userId);
+    if (isAllHistory) {
+      totalTargetCount = filteredSubmissions.length;
+      completedCount = filteredSubmissions.where((s) => s.isCompleted).length;
+      pendingCount = totalTargetCount - completedCount;
+    } else {
+      for (final sub in filteredSubmissions) {
+        if (sub.isCompleted) {
+          completedUserIds.add(sub.userId);
+        }
       }
+      totalTargetCount = targetMembers.length;
+      completedCount = targetMembers
+          .where((m) => completedUserIds.contains(m.userId))
+          .length;
+      pendingCount = totalTargetCount - completedCount;
     }
 
-    final totalTargetCount = targetMembers.length;
-    final completedCount = targetMembers
-        .where((m) => completedUserIds.contains(m.userId))
-        .length;
-    final pendingCount = totalTargetCount - completedCount;
     final progressPercent = totalTargetCount > 0
         ? (completedCount / totalTargetCount).clamp(0.0, 1.0)
         : 0.0;
@@ -509,11 +523,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           _buildTaskInfoCard(task),
           const SizedBox(height: 16),
 
-          // Bộ lọc ngày thực hiện (nếu task có nhiều ngày)
-          if (task.executionDates.isNotEmpty) ...[
-            _buildDateFilterBar(task),
-            const SizedBox(height: 16),
-          ],
+          // Bộ lọc ngày thực hiện (hỗ trợ xem lịch sử vô hạn & chọn ngày bất kỳ)
+          _buildDateFilterBar(task, allSubmissions),
+          const SizedBox(height: 16),
 
           // Thẻ tổng hợp tiến độ hoàn thành
           _buildProgressCard(
@@ -529,15 +541,22 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             totalCount: totalTargetCount,
             completedCount: completedCount,
             pendingCount: pendingCount,
+            isAllHistory: isAllHistory,
           ),
           const SizedBox(height: 12),
 
           // Danh sách nhân viên và báo cáo minh chứng
-          _buildSubmissionsList(
-            targetMembers: targetMembers,
-            submissions: filteredSubmissions,
-            completedUserIds: completedUserIds,
-          ),
+          if (isAllHistory)
+            _buildAllHistorySubmissionsList(
+              submissions: filteredSubmissions,
+              activeMembers: activeMembers,
+            )
+          else
+            _buildSubmissionsList(
+              targetMembers: targetMembers,
+              submissions: filteredSubmissions,
+              completedUserIds: completedUserIds,
+            ),
         ],
       ),
     );
@@ -789,9 +808,55 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     );
   }
 
-  /// Thanh chọn lọc theo ngày thực hiện
-  Widget _buildDateFilterBar(AssignedTask task) {
-    final dates = task.executionDates;
+  Future<void> _pickAnyWorkDate() async {
+    final now = DateTime.now();
+    DateTime initial = now;
+    if (_selectedWorkDate != null) {
+      initial = DateTime.tryParse(_selectedWorkDate!) ?? now;
+    }
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      locale: const Locale('vi', 'VN'),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.primary,
+              onPrimary: Colors.white,
+              onSurface: AppColors.textPrimary,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedWorkDate = DateFormat('yyyy-MM-dd').format(picked);
+      });
+    }
+  }
+
+  /// Thanh chọn lọc theo ngày thực hiện (hỗ trợ xem lịch sử vô hạn & chọn ngày bất kỳ)
+  Widget _buildDateFilterBar(
+    AssignedTask task,
+    List<TaskSubmission> allSubmissions,
+  ) {
+    final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final mergedSet = <String>{
+      ...task.executionDates,
+      ...allSubmissions.map((s) => s.workDate).where((d) => d.isNotEmpty),
+      if (task.repeatDaily ||
+          (task.repeatDaysOfWeek.isNotEmpty &&
+              task.repeatDaysOfWeek.contains(DateTime.now().weekday)))
+        todayStr,
+      if (_selectedWorkDate != null && _selectedWorkDate!.isNotEmpty)
+        _selectedWorkDate!,
+    };
+    final dates = mergedSet.toList()..sort((a, b) => b.compareTo(a));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -801,12 +866,31 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             const Icon(LucideIcons.calendar,
                 size: 16, color: AppColors.textSecondary),
             const SizedBox(width: 6),
-            Text(
-              'Lọc báo cáo theo ngày làm việc:',
-              style: GoogleFonts.beVietnamPro(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+            Expanded(
+              child: Text(
+                'Lọc báo cáo theo ngày làm việc:',
+                style: GoogleFonts.beVietnamPro(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _pickAnyWorkDate,
+              icon: const Icon(LucideIcons.calendarSearch, size: 15),
+              label: Text(
+                'Chọn ngày',
+                style: GoogleFonts.beVietnamPro(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
           ],
@@ -819,7 +903,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
               FilterChip(
                 selected: _selectedWorkDate == null,
                 label: Text(
-                  'Tất cả các ngày (${dates.length})',
+                  'Tất cả lịch sử (${allSubmissions.length})',
                   style: GoogleFonts.beVietnamPro(
                     fontSize: 12,
                     fontWeight: _selectedWorkDate == null
@@ -1017,6 +1101,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     required int totalCount,
     required int completedCount,
     required int pendingCount,
+    bool isAllHistory = false,
   }) {
     // Wrap: màn hẹp thì bộ lọc tự xuống dòng dưới tiêu đề
     return Wrap(
@@ -1026,7 +1111,9 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       runSpacing: 8,
       children: [
         Text(
-          'Danh sách nhân sự ($totalCount)',
+          isAllHistory
+              ? 'Lịch sử báo cáo ($totalCount lượt)'
+              : 'Danh sách nhân sự ($totalCount)',
           style: GoogleFonts.beVietnamPro(
             fontSize: 14.5,
             fontWeight: FontWeight.bold,
@@ -1067,6 +1154,67 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Danh sách toàn bộ lịch sử báo cáo (vô hạn ngày, sắp xếp mới nhất lên đầu)
+  Widget _buildAllHistorySubmissionsList({
+    required List<TaskSubmission> submissions,
+    required List<MemberModel> activeMembers,
+  }) {
+    final memberById = <String, MemberModel>{
+      for (final m in activeMembers) m.userId: m,
+    };
+
+    final filtered = submissions.where((sub) {
+      if (_submissionFilter == 'completed') return sub.isCompleted;
+      if (_submissionFilter == 'pending') return !sub.isCompleted;
+      return true;
+    }).toList()
+      ..sort((a, b) {
+        final dateCmp = b.workDate.compareTo(a.workDate);
+        if (dateCmp != 0) return dateCmp;
+        return (b.completedAt ?? b.lastSavedAt)
+            .compareTo(a.completedAt ?? a.lastSavedAt);
+      });
+
+    if (filtered.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 32),
+        alignment: Alignment.center,
+        child: Text(
+          'Chưa có báo cáo nào trong lịch sử',
+          style: GoogleFonts.beVietnamPro(
+            fontSize: 13,
+            color: AppColors.textDisabled,
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: filtered.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final sub = filtered[index];
+        final member = memberById[sub.userId] ??
+            MemberModel(
+              userId: sub.userId,
+              name: sub.userName.isNotEmpty ? sub.userName : 'Nhân viên',
+              role: UserRole.employee,
+              status: MemberStatus.active,
+              employeeType: EmployeeType.fulltime,
+              joinedAt: DateTime.now(),
+            );
+        return _buildMemberSubmissionCard(
+          member: member,
+          submission: sub,
+          isDone: sub.isCompleted,
+          showWorkDateBadge: true,
+        );
+      },
     );
   }
 
@@ -1126,6 +1274,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     required MemberModel member,
     required TaskSubmission? submission,
     required bool isDone,
+    bool showWorkDateBadge = false,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -1171,6 +1320,18 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                         RoleBadge(role: member.role, compact: true),
                       ],
                     ),
+                    if (showWorkDateBadge &&
+                        (submission?.workDate.isNotEmpty ?? false)) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ngày: ${_formatDateShort(submission!.workDate)}',
+                        style: GoogleFonts.beVietnamPro(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
                     if (isDone && submission?.completedAt != null) ...[
                       const SizedBox(height: 2),
                       Text(

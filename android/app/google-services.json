@@ -12,7 +12,28 @@
           "package_name": "com.chamcong.chamCongTram"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "476583007511-ahhcmlbftjles5dd6q88nkpqk4a61dgh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.chamcong.chamCongTram",
+            "certificate_hash": "f81ad7b0bfb7abcddb6ca0b52ad054045cf14151"
+          }
+        },
+        {
+          "client_id": "476583007511-s6nhn7rjgcg8v530guu5u73n5pnoamge.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.chamcong.chamCongTram",
+            "certificate_hash": "83364bb51d82aeb515e5aebb18e6a55d2cc29bf5"
+          }
+        },
+        {
+          "client_id": "476583007511-rc6m2f42pachva43d9f4p94t99kbmt8k.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyA_1a4BIdre7YzzWYFv-njolhltMDyeitE"
@@ -20,7 +41,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "476583007511-rc6m2f42pachva43d9f4p94t99kbmt8k.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "476583007511-3iq54af0nd5t20hb1ae3d4eikk0lcboh.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.tramapp.tramFlutter"
+              }
+            }
+          ]
         }
       }
     }

@@ -128,7 +128,7 @@ class NotificationService {
     // The local plugin is the single foreground presentation path on both platforms.
     await _fcm!.setForegroundNotificationPresentationOptions(alert: false, badge: false, sound: false);
     await _localNotifications!.initialize(const InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('@drawable/ic_notification'),
       iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false)),
       onDidReceiveNotificationResponse: (response) {
         if (response.payload == null) return;
